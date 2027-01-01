@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  ArrowLeft, ArrowRight, Check, ChevronRight, CircleAlert, Clock3, Database, FileImage,
-  History, LockKeyhole, QrCode, ReceiptText, ScanLine, Settings2, ShieldCheck, Terminal,
+  ArrowLeft, ArrowRight, Check, ChevronRight, CircleAlert, Clock3, Database, Download, FileImage,
+  History, LockKeyhole, QrCode, ReceiptText, ScanLine, Settings2, Share2, ShieldCheck, Terminal,
   Trash2, Upload, X,
 } from 'lucide-react'
 import jsQR from 'jsqr'
@@ -11,6 +11,7 @@ import { makeDynamic, readStatic } from './qris'
 import type { Source } from './qris'
 import { empty, localData, statusOf } from './local'
 import type { Bill, Data, Status } from './local'
+import { downloadBillImage, makeBillImage } from './bill-image'
 
 const formatter = new Intl.NumberFormat('id-ID')
 const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
@@ -163,6 +164,69 @@ function Matrix({ payload }: { payload: string }) {
   } catch {
     return <p role="alert" className="rounded-[10px] border border-danger/40 p-4 text-sm text-[#ff8db4]">QR gagal ditampilkan. Nonaktifkan tagihan ini dan buat yang baru.</p>
   }
+}
+
+function BillImageActions({ bill, busy }: { bill: Bill; busy: boolean }) {
+  const [file, setFile] = useState<File>()
+  const [attempt, setAttempt] = useState(0)
+  const [prepareError, setPrepareError] = useState('')
+  const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>()
+  const [sharing, setSharing] = useState(false)
+  const mounted = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+    let current = true
+    // Prepare before the click so native sharing still has the browser's user activation.
+    void makeBillImage(bill).then(result => {
+      if (current) setFile(result)
+    }).catch(error => {
+      if (current) setPrepareError(message(error))
+    })
+    return () => { current = false; mounted.current = false }
+  }, [bill, attempt])
+
+  function download(image: File, fallback = false) {
+    if (!mounted.current || statusOf(bill, Date.now()) !== 'AKTIF') return
+    try {
+      downloadBillImage(image)
+      setFeedback({ text: fallback ? 'Berbagi file tidak tersedia. PNG diunduh sebagai gantinya.' : 'Unduhan PNG dimulai.' })
+    } catch {
+      setFeedback({ text: 'Unduhan gagal. Coba lagi, ya.', error: true })
+    }
+  }
+
+  async function share() {
+    if (!file || sharing || statusOf(bill, Date.now()) !== 'AKTIF') return
+    setFeedback(undefined)
+    const data = { files: [file] }
+    if (typeof navigator.share !== 'function' || !navigator.canShare?.(data)) {
+      download(file, true)
+      return
+    }
+    setSharing(true)
+    try {
+      await navigator.share(data)
+    } catch (error) {
+      if (!mounted.current) return
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      if (error instanceof DOMException && ['NotAllowedError', 'NotSupportedError'].includes(error.name)) download(file, true)
+      else setFeedback({ text: 'PNG belum berhasil dibagikan. Coba lagi atau pilih Simpan.', error: true })
+    } finally {
+      if (mounted.current) setSharing(false)
+    }
+  }
+
+  return <div className="mt-4">
+    <div role="group" aria-label="Simpan atau bagikan gambar tagihan" className="grid grid-cols-2 gap-2">
+      <button type="button" className={secondary} disabled={busy || sharing || !file} onClick={() => { if (file) download(file) }}><Download size={17} aria-hidden="true" />Simpan</button>
+      <button type="button" className={secondary} disabled={busy || sharing || !file} onClick={() => { void share() }}><Share2 size={17} aria-hidden="true" />Bagikan</button>
+    </div>
+    {prepareError ? <div className="mt-2">
+      <p role="alert" className="text-sm text-[#ff8db4]">PNG belum siap. {prepareError}</p>
+      <button type="button" className={`${secondary} mx-auto mt-2`} onClick={() => { setPrepareError(''); setAttempt(value => value + 1) }}>Siapkan ulang PNG</button>
+    </div> : !file ? <p role="status" className="mt-2 text-sm text-muted">Lagi menyiapkan PNG…</p> : feedback && <p role={feedback.error ? 'alert' : 'status'} className={`mt-2 text-sm ${feedback.error ? 'text-[#ff8db4]' : 'text-muted'}`}>{feedback.text}</p>}
+  </div>
 }
 
 function Heading({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
@@ -354,6 +418,7 @@ export default function App() {
               {currentStatus === 'AKTIF' ? <>
                 <div className="my-5"><Matrix payload={bill.payload} /></div>
                 <div className="flex items-center justify-center gap-2 text-sm text-muted"><Clock3 size={17} className="text-signal" /> Sisa waktu <span role="timer" className="font-bold tabular-nums text-ink">{countdown}</span></div>
+                <BillImageActions key={bill.id} bill={bill} busy={busy} />
                 <p className="mt-4 flex items-start gap-2 rounded-[10px] border border-[#e6bc70]/25 bg-[#e6bc70]/8 p-3 text-left text-sm leading-relaxed text-[#f0cc89]"><CircleAlert size={17} className="mt-0.5 shrink-0" /> Cek mutasi DANA sebelum tandai lunas.</p>
                 <div className="mt-4 grid gap-2 sm:grid-cols-2">
                   <button type="button" className={primary} disabled={busy} onClick={() => setConfirm({ action: 'LUNAS', bill })}><Check size={17} />Tandai Lunas</button>
