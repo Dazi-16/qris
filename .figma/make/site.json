@@ -1,0 +1,10 @@
+{
+  "description": "Kasir QRIS dinamis untuk pemilik usaha yang membuat tagihan QR, melacak status transaksi, dan menyimpan riwayat secara lokal tanpa login.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

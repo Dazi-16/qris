@@ -1,0 +1,48 @@
+@import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --font-mono: 'Roboto Mono', monospace;
+  --color-void: #0b0f14;
+  --color-panel: #141b24;
+  --color-line: #26313f;
+  --color-ink: #eaf2f8;
+  --color-muted: #8293a6;
+  --color-signal: #39f5a5;
+  --color-danger: #ff4d8d;
+  --radius-terminal: 14px;
+}
+
+@keyframes glitch {
+  0%, 91%, 100% { text-shadow: none; }
+  92% { text-shadow: -2px 0 #ff4d8d80, 2px 0 #39f5a590; }
+  94% { text-shadow: 2px 0 #ff4d8d60, -1px 0 #39f5a590; }
+  96% { text-shadow: none; }
+}
+
+@layer base {
+  body {
+    @apply bg-void text-ink font-mono;
+  }
+  button:not(:disabled) { cursor: pointer; }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :where(a, button, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
