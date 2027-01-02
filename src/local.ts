@@ -28,7 +28,28 @@ function open() {
   return connection
 }
 
+export const serverMode = import.meta.env.VITE_LOCAL_API === '1'
+
+async function serverData(change?: (data: Data) => Data): Promise<Data> {
+  const key = localStorage.getItem('dazi-key') ?? window.prompt('Masukkan API key server lokal') ?? ''
+  const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/json' }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch('/data', { headers })
+    if (res.status === 401) { localStorage.removeItem('dazi-key'); throw new Error('API key salah. Muat ulang halaman.') }
+    if (!res.ok) throw new Error('Server lokal gagal diakses.')
+    localStorage.setItem('dazi-key', key)
+    const { data, version } = await res.json()
+    if (!change) return data
+    const next = change(data)
+    const saved = await fetch('/data', { method: 'PUT', headers, body: JSON.stringify({ data: next, version }) })
+    if (saved.ok) return next
+    if (saved.status !== 409) throw new Error('Gagal menyimpan ke server lokal.')
+  }
+  throw new Error('Data sedang berubah, coba lagi.')
+}
+
 export async function localData(change?: (data: Data) => Data): Promise<Data> {
+  if (serverMode) return serverData(change)
   const db = await open()
   return new Promise((resolve, reject) => {
     const tx = db.transaction('kasir', change ? 'readwrite' : 'readonly')

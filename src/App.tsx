@@ -9,7 +9,7 @@ import jsQR from 'jsqr'
 import QRCode from 'qrcode'
 import { makeDynamic, readStatic } from './qris'
 import type { Source } from './qris'
-import { empty, localData, statusOf } from './local'
+import { empty, localData, serverMode, statusOf } from './local'
 import type { Bill, Data, Status } from './local'
 import { downloadBillImage, makeBillImage } from './bill-image'
 
@@ -288,6 +288,7 @@ export default function App() {
     }
     hydrate()
     const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    const sync = serverMode ? window.setInterval(hydrate, 3000) : undefined
     window.addEventListener('focus', hydrate)
     document.addEventListener('visibilitychange', hydrate)
     const updates = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('DaziNotFound:local')
@@ -298,6 +299,7 @@ export default function App() {
       channel.current = null
       updates?.close()
       window.clearInterval(interval)
+      window.clearInterval(sync)
       window.removeEventListener('focus', hydrate)
       document.removeEventListener('visibilitychange', hydrate)
     }
