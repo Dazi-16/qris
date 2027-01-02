@@ -1,4 +1,5 @@
 import QRCode from 'npm:qrcode@1.5.4'
+import { card } from './card.ts'
 import { makeDynamic } from './qris.ts'
 
 const URL_ = Deno.env.get('SUPABASE_URL')!
@@ -105,6 +106,10 @@ async function handle(req: Request) {
     if (action === 'qr' && req.method === 'GET') {
       if (status(bill) !== 'AKTIF') return json({ error: 'QR sudah tidak aktif' }, 410)
       return new Response(await png(bill.payload), { headers: { ...cors, 'content-type': 'image/png' } })
+    }
+    if (action === 'card' && req.method === 'GET') {
+      if (status(bill) !== 'AKTIF') return json({ error: 'QR sudah tidak aktif' }, 410)
+      return new Response(await card(bill, data.source?.merchant ?? 'DaziNotFound'), { headers: { ...cors, 'content-type': 'image/png' } })
     }
     if ((action === 'paid' || action === 'disable') && req.method === 'POST') {
       const allowed = action === 'paid' ? ['AKTIF', 'EXPIRED'] : ['AKTIF']

@@ -9,6 +9,7 @@ const endpoints = [
   { method: 'GET', path: '/bills', description: 'Ambil semua riwayat tagihan.' },
   { method: 'GET', path: '/bills/:id', description: 'Ambil detail dan status tagihan.' },
   { method: 'GET', path: '/bills/:id/qr', description: 'Ambil gambar PNG. Hanya untuk tagihan AKTIF.' },
+  { method: 'GET', path: '/bills/:id/card', description: 'Ambil gambar PNG berdesain (QR, nominal, masa berlaku). Hanya untuk tagihan AKTIF.' },
   { method: 'POST', path: '/bills/:id/paid', description: 'Tandai lunas. Tagihan harus AKTIF atau EXPIRED.' },
   { method: 'POST', path: '/bills/:id/disable', description: 'Nonaktifkan tagihan. Hanya untuk tagihan AKTIF.' },
   { method: 'GET', path: '/health', description: 'Cek server. Tidak perlu API key.' },
