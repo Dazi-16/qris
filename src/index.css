@@ -20,6 +20,32 @@
   96% { text-shadow: none; }
 }
 
+@keyframes login-glitch-green {
+  0%, 89%, 100% { transform: translate(4px, 2px); clip-path: inset(9% 0 23%); }
+  90%, 94% { transform: translate(-7px, 0); clip-path: inset(54% 0 31%); }
+  92%, 96% { transform: translate(8px, -2px); clip-path: inset(18% 0 63%); }
+}
+
+@keyframes login-glitch-pink {
+  0%, 89%, 100% { transform: translate(-4px, 0); clip-path: inset(43% 0 27%); }
+  90%, 94% { transform: translate(7px, 1px); clip-path: inset(27% 0 52%); }
+  92%, 96% { transform: translate(-8px, 2px); clip-path: inset(68% 0 16%); }
+}
+
+@keyframes login-type {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+
+@keyframes login-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes login-cursor {
+  50% { opacity: 0; }
+}
+
 @layer base {
   body {
     @apply bg-void text-ink font-mono;
