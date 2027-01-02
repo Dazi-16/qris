@@ -1,13 +1,16 @@
+import { Eye, EyeOff } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { hasSession, login, logout } from './auth'
+import { hasSession, login } from './auth'
 import { API } from './config'
 import { serverMode } from './local'
 
-const field = 'w-full rounded-[14px] border border-[#26313F] bg-[#141B24] p-3 text-[#EAF2F8]'
+const field = 'min-h-12 w-full rounded-[14px] border border-line bg-void px-3 text-ink'
 
 export default function Shell({ children }: { children: ReactNode }) {
   const [logged, setLogged] = useState(!serverMode || hasSession())
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [visible, setVisible] = useState(false)
   const [warning, setWarning] = useState('')
 
   useEffect(() => {
@@ -23,23 +26,42 @@ export default function Shell({ children }: { children: ReactNode }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
+    setBusy(true)
+    setError('')
     try {
       await login(String(form.get('email')), String(form.get('password')))
       setLogged(true)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Login gagal')
+      const text = reason instanceof Error ? reason.message : ''
+      setError(/invalid login/i.test(text) ? 'Email atau password salah' : 'Gagal masuk. Cek koneksi lalu coba lagi.')
+    } finally {
+      setBusy(false)
     }
   }
 
   return <>
     {warning && <p role="alert" className="bg-[#FF4D8D] p-3 text-center text-sm text-[#0B0F14]">{warning}</p>}
-    {logged ? children : <form onSubmit={submit} className="mx-auto grid max-w-sm gap-3 p-6 pt-24">
-      <h1 className="text-2xl font-bold text-[#EAF2F8]">Dazi<span className="text-[#39F5A5]">NotFound</span></h1>
-      <input className={field} name="email" type="email" placeholder="Email" required />
-      <input className={field} name="password" type="password" placeholder="Password" required />
-      <button className="rounded-[14px] bg-[#39F5A5] p-3 font-bold text-[#0B0F14]">Masuk</button>
-      {error && <p className="text-sm text-[#FF4D8D]">{error}</p>}
-    </form>}
-    {serverMode && logged && <button type="button" onClick={logout} className="fixed right-3 top-3 z-50 text-xs text-[#8293A6]">Keluar</button>}
+    {logged ? children : <main className="grid min-h-dvh place-items-center bg-void p-5">
+      <form onSubmit={submit} className="grid w-full max-w-sm gap-4 rounded-[14px] border border-line bg-panel p-6">
+        <div className="text-center">
+          <p aria-hidden="true" className="text-7xl font-bold text-danger" style={{ animation: 'glitch 3s infinite' }}>404</p>
+          <h1 className="text-2xl font-bold text-ink">Dazi<span className="text-signal">NotFound</span></h1>
+          <p className="mt-1 text-sm text-muted">Akses khusus pemilik</p>
+        </div>
+        <label className="grid gap-1 text-sm text-muted">Email
+          <input className={field} name="email" type="email" autoComplete="email" required />
+        </label>
+        <label className="grid gap-1 text-sm text-muted">Password
+          <span className="relative">
+            <input className={`${field} pr-12`} name="password" type={visible ? 'text' : 'password'} autoComplete="current-password" required />
+            <button type="button" aria-label={visible ? 'Sembunyikan password' : 'Tampilkan password'} onClick={() => setVisible(!visible)} className="absolute right-0 top-0 grid h-12 w-12 place-items-center">
+              {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </span>
+        </label>
+        <button disabled={busy} className="min-h-12 rounded-[14px] bg-signal font-bold text-void disabled:opacity-60">{busy ? 'Memeriksa…' : 'Masuk'}</button>
+        {error && <p role="alert" className="text-center text-sm text-danger">{error}</p>}
+      </form>
+    </main>}
   </>
 }

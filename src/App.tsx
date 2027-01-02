@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  ArrowLeft, ArrowRight, Check, ChevronRight, CircleAlert, Clock3, Database, Download, FileImage,
-  History, LockKeyhole, QrCode, ReceiptText, ScanLine, Settings2, Share2, ShieldCheck, Terminal,
+  ArrowLeft, ArrowRight, Check, ChevronRight, CircleAlert, Clock3, Code2, Database, Download, FileImage,
+  History, LoaderCircle, LockKeyhole, QrCode, ReceiptText, ScanLine, Settings2, Share2, ShieldCheck, Terminal,
   Trash2, Upload, X,
 } from 'lucide-react'
 import jsQR from 'jsqr'
@@ -10,21 +10,30 @@ import QRCode from 'qrcode'
 import { makeDynamic, readStatic } from './qris'
 import type { Source } from './qris'
 import { empty, localData, serverMode, statusOf } from './local'
+import { logout } from './auth'
 import type { Bill, Data, Status } from './local'
 import { downloadBillImage, makeBillImage } from './bill-image'
+import ApiDocs from './ApiDocs'
 
 const formatter = new Intl.NumberFormat('id-ID')
 const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
 const rupiah = (amount: number) => `Rp${formatter.format(amount)}`
 const message = (error: unknown) => error instanceof Error ? error.message : 'Ada kendala. Coba lagi, ya.'
 const primary = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-signal px-4 py-2 text-sm font-bold text-void transition-colors hover:bg-[#70ffc1] disabled:cursor-not-allowed disabled:border disabled:border-line disabled:bg-[#1b2530] disabled:text-muted'
-const secondary = 'flex min-h-11 items-center justify-center gap-2 rounded-[10px] border border-line bg-void/45 px-3 py-2 text-sm font-medium transition-colors hover:border-muted hover:bg-line/50 disabled:cursor-not-allowed disabled:text-muted'
+const secondary = 'flex min-h-12 items-center justify-center gap-2 rounded-[10px] border border-line bg-void/45 px-3 py-2 text-sm font-medium transition-colors hover:border-muted hover:bg-line/50 disabled:cursor-not-allowed disabled:text-muted'
 const navigation = [
   { label: 'Tagihan', icon: QrCode },
   { label: 'Riwayat', icon: History },
+  { label: 'API', icon: Code2 },
   { label: 'Setelan', icon: Settings2 },
 ] as const
 type Page = typeof navigation[number]['label']
+const pageInfo: Record<Page, { title: string; description: string }> = {
+  Tagihan: { title: 'Tagihan', description: 'Buat dan kelola tagihan QRIS dari satu tempat.' },
+  Riwayat: { title: 'Riwayat', description: 'Lihat kembali transaksi dan status pembayarannya.' },
+  API: { title: 'Dokumentasi API', description: 'Referensi endpoint dan contoh integrasi tagihan QRIS.' },
+  Setelan: { title: 'Setelan', description: 'Atur QRIS merchant dan data kasir.' },
+}
 const filters = ['SEMUA', 'AKTIF', 'LUNAS', 'NONAKTIF', 'EXPIRED'] as const
 const statusStyle: Record<Status, string> = {
   AKTIF: 'border-signal/30 bg-signal/10 text-signal',
@@ -33,6 +42,23 @@ const statusStyle: Record<Status, string> = {
   EXPIRED: 'border-[#8293a6]/35 bg-[#8293a6]/10 text-[#aab8c6]',
 }
 type Confirm = { action: 'delete' } | { action: 'LUNAS' | 'NONAKTIF'; bill: Bill }
+
+function Brand({ onClick }: { onClick: () => void }) {
+  return <button type="button" onClick={onClick} className="flex min-h-12 min-w-0 items-center gap-2.5 rounded-lg text-left" aria-label="DaziNotFound, buka Tagihan">
+    <span className="grid size-10 shrink-0 place-items-center rounded-[10px] border border-signal/30 bg-signal/10 text-signal"><Terminal size={21} aria-hidden="true" /></span>
+    <span className="block animate-[glitch_11s_infinite] text-base leading-tight font-bold tracking-[-.065em] lg:text-lg">Dazi<span className="text-signal">NotFound</span></span>
+  </button>
+}
+
+function AppNav({ page, navigate, compact }: { page: Page; navigate: (page: Page) => void; compact?: boolean }) {
+  return <nav aria-label="Navigasi utama" className={compact ? 'mx-auto grid max-w-[640px] grid-cols-4 gap-1 px-2 py-2' : 'grid gap-1.5'}>
+    {navigation.map(({ label, icon: Icon }, index) => <button key={label} type="button" aria-current={page === label ? 'page' : undefined} onClick={() => navigate(label)}
+      className={`relative flex min-h-12 items-center rounded-[10px] border text-sm font-medium transition-colors ${compact ? 'flex-col justify-center gap-1 px-1 py-1.5' : 'gap-3 px-3 text-left'} ${page === label ? 'border-signal/25 bg-signal/10 text-signal' : 'border-transparent text-muted hover:bg-panel hover:text-ink'}`}>
+      <Icon size={18} aria-hidden="true" />{label}
+      {!compact && <span aria-hidden="true" className="ml-auto rounded border border-current/25 px-1.5 py-0.5 text-xs">0{index + 1}</span>}
+    </button>)}
+  </nav>
+}
 
 function Window({ command, mode, live, children }: { command: string; mode: string; live?: boolean; children: ReactNode }) {
   return <section className="overflow-hidden rounded-terminal border border-line bg-panel shadow-[0_18px_55px_#0005]">
@@ -105,19 +131,22 @@ function Setup({ replace, busy, save, cancel }: { replace: boolean; busy: boolea
     finally { setScanning(false); activeScan.current = false }
   }
   return <Window command={replace ? 'setelan.qris' : 'setup.qris'} mode={replace ? 'UPDATE_QR' : 'SETUP WAJIB'}>
-    <div className="px-4 pt-6 pb-6 sm:px-8 sm:pt-7 sm:pb-7">
-      {!replace && <div className="relative isolate mx-auto flex h-[123px] max-w-[405px] items-center justify-center gap-2 overflow-hidden sm:h-[146px] sm:gap-4">
-        <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[repeating-linear-gradient(0deg,transparent_0px,transparent_5px,#39f5a50b_6px),radial-gradient(ellipse_at_center,#39f5a518,transparent_71%)] [mask-image:radial-gradient(ellipse_at_center,black_38%,transparent_77%)]" />
-        <PixelFrame />
+    <div className={`p-4 sm:p-7 ${replace ? 'mx-auto max-w-[580px]' : 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-stretch md:gap-6'}`}>
+      {!replace && <div className="relative isolate flex h-[162px] items-center justify-center gap-1 overflow-hidden rounded-terminal border border-signal/20 bg-[#0d171b] px-2 sm:h-[190px] sm:gap-2 md:h-auto md:min-h-70">
+        <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,#39f5a51e,transparent_76%),linear-gradient(#39f5a513_1px,transparent_1px),linear-gradient(90deg,#39f5a513_1px,transparent_1px)] bg-size-[100%_100%,20px_20px,20px_20px]" />
+        <div aria-hidden="true" className="absolute top-3 left-3 text-xs tracking-wide text-signal">● QRIS / INPUT</div>
+        <div className="hidden min-[355px]:block md:hidden xl:block"><PixelFrame /></div>
         <div className="-mt-2 text-center">
-          <div className="animate-[glitch_9s_infinite] text-[clamp(4.25rem,18vw,7.25rem)] leading-[.94] font-bold tracking-[-.11em] text-signal [filter:drop-shadow(0_0_22px_#39f5a53d)]">404</div>
+          <div className="animate-[glitch_9s_infinite] pr-[.08em] text-[clamp(4.25rem,14vw,6.25rem)] leading-[.94] font-bold tracking-[-.105em] text-signal [filter:drop-shadow(0_0_22px_#39f5a53d)] xl:text-[7rem]">404</div>
           <div aria-hidden="true" className="mt-2 pl-1 text-xs font-medium tracking-[.14em] whitespace-nowrap text-signal">ERR_QR_NOT_FOUND</div>
         </div>
-        <PixelFrame mirror />
+        <div className="hidden min-[355px]:block md:hidden xl:block"><PixelFrame mirror /></div>
+        <div aria-hidden="true" className="absolute right-3 bottom-3 text-xs text-muted">[ 00 / 01 ]</div>
       </div>}
-      <div className={`text-center ${replace ? 'mt-1' : 'mt-3 sm:mt-4'}`}>
-        <h1 className="text-[clamp(1.25rem,5vw,1.75rem)] leading-tight font-bold tracking-[-.045em]">{replace ? 'Ganti QR statis' : 'QR statis belum ada'}</h1>
-        <p className="mx-auto mt-2.5 max-w-[405px] text-sm leading-relaxed text-muted">{replace ? 'Unggah QRIS baru. Tagihan yang sudah dibuat tidak berubah.' : 'Upload gambar QRIS statis tokomu untuk mulai bikin tagihan.'}</p>
+      <div className="min-w-0">
+      <div className={`text-center md:text-left ${replace ? 'mt-1' : 'mt-5 md:mt-0'}`}>
+        <h2 className="text-[clamp(1.25rem,4vw,1.65rem)] leading-tight font-bold tracking-[-.045em]">{replace ? 'Ganti QR statis' : 'QR statis belum ada'}</h2>
+        <p className="mt-2.5 text-sm leading-relaxed text-muted">{replace ? 'Unggah QRIS baru. Tagihan yang sudah dibuat tidak berubah.' : 'Upload gambar QRIS statis tokomu untuk mulai bikin tagihan.'}</p>
       </div>
       <input ref={upload} type="file" accept="image/png,image/jpeg,image/webp,image/*" hidden onChange={event => {
         const file = event.currentTarget.files?.[0]
@@ -132,7 +161,7 @@ function Setup({ replace, busy, save, cancel }: { replace: boolean; busy: boolea
         <span className="grid size-10 place-items-center rounded-[9px] border border-signal/20 bg-signal/9 text-signal">
           {candidate ? <Check size={21} /> : <Upload size={19} />}
         </span>
-        <span className="text-sm font-semibold">{scanning ? 'Lagi baca QR…' : candidate ? 'QRIS terbaca · pilih ulang' : 'Upload Gambar QRIS'}</span>
+        <span className="text-sm font-semibold" role={scanning ? 'status' : undefined}>{scanning ? 'Lagi baca QR…' : candidate ? 'QRIS terbaca · pilih ulang' : 'Upload Gambar QRIS'}</span>
         <span className="max-w-full truncate text-sm text-muted">{candidate ? fileName : 'PNG, JPG, WebP · maks. 20 MB'}</span>
       </button>
       {error && <p role="alert" className="mt-3 text-sm text-[#ff8db4]">{error}</p>}
@@ -144,6 +173,7 @@ function Setup({ replace, busy, save, cancel }: { replace: boolean; busy: boolea
         {busy ? 'Lagi menyimpan…' : 'Simpan QR'} <ArrowRight size={17} />
       </button>
       {replace && <button type="button" className={`${secondary} mt-3 w-full`} disabled={busy} onClick={cancel}>Batal ganti</button>}
+      </div>
     </div>
   </Window>
 }
@@ -232,7 +262,7 @@ function BillImageActions({ bill, busy }: { bill: Bill; busy: boolean }) {
 function Heading({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
   return <div>
     <div className="mb-4 grid size-11 place-items-center rounded-[10px] border border-signal/20 bg-signal/8 text-signal">{icon}</div>
-    <h1 className="text-[clamp(1.35rem,5vw,1.8rem)] font-bold tracking-[-.055em]">{title}</h1>
+    <h2 className="text-[clamp(1.35rem,5vw,1.8rem)] font-bold tracking-[-.055em]">{title}</h2>
     <p className="mt-1.5 text-sm leading-relaxed text-muted">{text}</p>
   </div>
 }
@@ -251,12 +281,12 @@ function Confirmation({ value, busy, cancel, submit }: { value: Confirm; busy: b
     <CircleAlert className={paid ? 'mb-3 text-signal' : 'mb-3 text-danger'} size={25} />
     <h2 id="confirm-title" className="text-lg font-bold">{deleting ? 'Hapus riwayat?' : paid ? 'Tandai tagihan lunas?' : 'Nonaktifkan tagihan?'}</h2>
     <p id="confirm-text" className="mt-2 text-sm leading-relaxed text-muted">{deleting
-      ? 'Semua tagihan, termasuk yang masih aktif, akan dihapus dari perangkat ini. QR statis tetap tersimpan.'
+      ? 'Semua tagihan, termasuk yang masih aktif, akan dihapus dari server. QR statis tetap tersimpan.'
       : paid ? 'Pastikan uangnya sudah masuk di mutasi DANA. QR tidak akan ditampilkan lagi setelah ditandai lunas.'
       : 'QR tagihan tidak akan ditampilkan lagi. Ini tidak membatalkan pembayaran yang sudah diproses.'}</p>
     <div className="mt-5 flex flex-wrap justify-end gap-2">
       <button type="button" autoFocus className={secondary} disabled={busy} onClick={cancel}>Batal</button>
-      <button type="button" className={`${paid ? 'bg-signal' : 'bg-danger'} min-h-11 rounded-[10px] px-4 text-sm font-bold text-void hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60`} disabled={busy} onClick={submit}>{deleting ? 'Hapus semua' : paid ? 'Tandai Lunas' : 'Nonaktifkan'}</button>
+      <button type="button" className={`${paid ? 'bg-signal' : 'bg-danger'} min-h-12 rounded-[10px] px-4 text-sm font-bold text-void hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60`} disabled={busy} onClick={submit}>{deleting ? 'Hapus semua' : paid ? 'Tandai Lunas' : 'Nonaktifkan'}</button>
     </div>
   </dialog>
 }
@@ -328,7 +358,7 @@ export default function App() {
     setPage(next)
     setSelected(undefined)
     setReplace(false)
-    setError('')
+    if (ready) setError('')
     setNotice('')
   }
   function show(id: string) {
@@ -379,43 +409,50 @@ export default function App() {
   const countdown = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
   const inputInvalid = !!amount && Number(amount) > 10_000_000
 
-  return <div className="relative isolate flex min-h-dvh flex-col">
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_50%_29%,#132a2b70,transparent_48%),linear-gradient(#31465927_1px,transparent_1px),linear-gradient(90deg,#31465927_1px,transparent_1px)] bg-size-[100%_100%,32px_32px,32px_32px]" />
-    <header className="border-b border-line bg-[#0b0f14]/95">
-      <div className="mx-auto flex min-h-[72px] max-w-[1120px] items-center justify-between gap-2 px-4 sm:px-8">
-        <button type="button" onClick={() => navigate('Tagihan')} className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-md text-left sm:gap-3" aria-label="DaziNotFound, buka Tagihan">
-          <span className="grid size-10 shrink-0 place-items-center rounded-[10px] border border-signal/28 bg-signal/10 text-signal"><Terminal size={21} /></span>
-          <span className="min-w-0">
-            <span className="block animate-[glitch_11s_infinite] text-base leading-tight font-bold tracking-[-.065em] sm:text-[19px]">Dazi<span className="text-signal">NotFound</span></span>
-            <span className="mt-0.5 hidden text-sm text-muted sm:block">Kasir QRIS</span>
+  return <div className="relative isolate min-h-dvh lg:grid lg:grid-cols-[232px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)]">
+    <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-[#10161e] px-4 pt-4 pb-5 lg:flex xl:px-5">
+      <Brand onClick={() => navigate('Tagihan')} />
+      <div className="mt-4 border-t border-line pt-6">
+        <p className="mb-3 px-3 text-sm font-medium tracking-wide text-muted"><span className="text-signal">/</span> KASIR QRIS</p>
+        <AppNav page={page} navigate={navigate} />
+      </div>
+      <div className="mt-auto rounded-terminal border border-line bg-void/60 p-3.5">
+        <p className="flex items-center gap-2 text-sm font-semibold text-signal"><Database size={16} aria-hidden="true" /> Mode online</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted">Data kasir tersimpan di Supabase.</p>
+      </div>
+    </aside>
+    <div className="relative isolate min-w-0">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[720px] bg-[radial-gradient(ellipse_at_62%_18%,#14313070,transparent_68%),linear-gradient(#31465923_1px,transparent_1px),linear-gradient(90deg,#31465923_1px,transparent_1px)] bg-size-[100%_100%,32px_32px,32px_32px] [mask-image:linear-gradient(black_50%,transparent)]" />
+      <header className="border-b border-line bg-void/90">
+        <div className="mx-auto flex min-h-[68px] max-w-[1080px] items-center justify-between gap-2 px-4 sm:px-7 xl:px-10">
+          <div className="lg:hidden"><Brand onClick={() => navigate('Tagihan')} /></div>
+          <p className="hidden items-center gap-2 text-sm text-muted lg:flex"><Terminal className="text-signal" size={16} aria-hidden="true" /> Konsol <ChevronRight size={14} aria-hidden="true" /> <span className="text-ink">{pageInfo[page].title}</span></p>
+          <span className="flex shrink-0 items-center gap-2 rounded-full border border-signal/20 bg-signal/8 px-2.5 py-1.5 text-xs tracking-wide text-signal sm:px-3">
+            <span className="size-1.5 rounded-full bg-signal shadow-[0_0_8px_#39f5a575]" aria-hidden="true" /> MODE LOKAL
           </span>
-        </button>
-        <span className="flex shrink-0 items-center gap-2 rounded-full border border-signal/20 bg-signal/8 px-2.5 py-1.5 text-xs tracking-wide text-signal sm:px-3">
-          <span className="size-1.5 rounded-full bg-signal shadow-[0_0_8px_#39f5a575]" aria-hidden="true" /> MODE LOKAL
-        </span>
-      </div>
-    </header>
-
-    <main className="mx-auto w-full max-w-[644px] flex-1 px-4 pt-7 pb-28 sm:px-6 sm:pt-9 sm:pb-30">
-      <div className="mb-3 flex items-center justify-between gap-2 text-xs tracking-[.07em] sm:mb-4">
-        <span className="flex items-center gap-1.5 text-muted"><span className="text-signal">//</span> <span className="hidden min-[355px]:inline">KASIR</span><ChevronRight size={13} aria-hidden="true" /><span className="font-semibold text-ink">{setup ? 'SETUP' : page.toUpperCase()}</span></span>
-        {setup ? <span className="text-muted">01 <span className="text-signal">/</span> 01</span> : ready && <span className="flex items-center gap-1.5 text-muted"><Database size={13} aria-hidden="true" /> LOKAL</span>}
+        </div>
+      </header>
+      <main className="mx-auto w-full max-w-[1080px] px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-7 sm:pt-9 lg:pb-12 xl:px-10">
+      <div className="mb-5 border-b border-line pb-5 sm:mb-7 sm:pb-6">
+        <div className="mb-2 flex items-center gap-2 text-sm font-medium tracking-wide text-muted"><span className="text-signal">//</span>{page === 'API' ? 'REFERENSI' : setup ? 'SETUP KASIR' : 'KASIR QRIS'}</div>
+        <h1 className="text-[clamp(1.7rem,6vw,2.75rem)] leading-tight font-bold tracking-[-.065em]">{pageInfo[page].title}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">{pageInfo[page].description}</p>
       </div>
 
-      {error && <p role="alert" className="mb-3 flex gap-2 rounded-[10px] border border-danger/35 bg-[#291722] p-3 text-sm text-[#ff9dbf]"><CircleAlert size={18} className="shrink-0" />{error}</p>}
+      {page !== 'API' && error && <p role="alert" className="mb-3 flex gap-2 rounded-[10px] border border-danger/35 bg-[#291722] p-3 text-sm text-[#ff9dbf]"><CircleAlert size={18} className="shrink-0" />{error}</p>}
       {notice && <p role="status" className="mb-3 flex gap-2 rounded-[10px] border border-signal/25 bg-[#142720] p-3 text-sm text-signal"><Check size={18} className="shrink-0" />{notice}</p>}
 
-      {!ready ? <Window command="kasir.local" mode={error ? 'GAGAL' : 'BOOT'}>
-        <div className="p-6"><Heading icon={<Database size={21} />} title={error ? 'Penyimpanan tidak terbuka' : 'Membuka penyimpanan lokal'} text={error ? 'Pastikan browser mengizinkan penyimpanan situs ini, lalu coba lagi.' : 'Sebentar, lagi menyiapkan kasir.'} />
+      {page === 'API' ? <ApiDocs /> : !ready ? <Window command="kasir.local" mode={error ? 'GAGAL' : 'BOOT'}>
+        <div className="p-6" role={error ? undefined : 'status'}><Heading icon={error ? <CircleAlert size={21} className="text-danger" /> : <LoaderCircle size={21} className="motion-safe:animate-spin" />} title={error ? 'Penyimpanan tidak terbuka' : 'Memuat data'} text={error ? 'Cek koneksi internet, lalu coba lagi.' : 'Sebentar, lagi menyiapkan kasir.'} />
           {error && <button type="button" className={`${secondary} mt-4`} onClick={() => window.location.reload()}>Coba lagi</button>}
         </div>
       </Window> : setup || (page === 'Setelan' && replace) ? <Setup key={replace ? 'replace' : 'setup'} replace={replace} busy={busy} save={save} cancel={() => setReplace(false)} /> :
         page === 'Tagihan' && bill && currentStatus ? <Window command="tagihan.qris" mode={currentStatus} live={currentStatus === 'AKTIF'}>
-          <div className="p-4 sm:p-7">
+          <div className="mx-auto max-w-[650px] p-4 sm:p-7">
             <button type="button" className={`${secondary} mb-4`} onClick={() => navigate('Tagihan')}><ArrowLeft size={16} /> Buat tagihan</button>
             <div className="text-center">
               <p className="text-sm text-muted">Nominal tagihan</p>
-              <h1 className="mt-1 text-[clamp(1.65rem,8vw,2.6rem)] leading-tight font-bold tracking-[-.075em] text-signal">{rupiah(bill.amount)}</h1>
+              <h2 className="mt-1 text-[clamp(1.95rem,8vw,3.7rem)] leading-tight font-bold tracking-[-.075em] text-signal">{rupiah(bill.amount)}</h2>
               <p className="mt-2 text-sm text-muted wrap-anywhere">ID: {bill.id}</p>
               {currentStatus === 'AKTIF' ? <>
                 <div className="my-5"><Matrix payload={bill.payload} /></div>
@@ -432,12 +469,12 @@ export default function App() {
         </Window> : page === 'Tagihan' ? <Window command="tagihan.qris" mode="SIAP" live>
           <div className="p-4 sm:p-7">
             <Heading icon={<ScanLine size={22} />} title="Buat Tagihan" text={`QRIS merchant: ${data.source?.merchant ?? ''}`} />
-            <form className="mt-6" onSubmit={event => { event.preventDefault(); if (amount && !inputInvalid) generate() }}>
+            <form className="mt-6 max-w-[650px]" onSubmit={event => { event.preventDefault(); if (amount && !inputInvalid) generate() }}>
               <label htmlFor="amount" className="text-sm font-medium">Nominal tagihan</label>
-              <div className="mt-2 flex items-center gap-2 rounded-terminal border border-line bg-void/65 px-3 focus-within:border-signal sm:px-4">
-                <span aria-hidden="true" className="text-xl font-semibold text-signal">Rp</span>
+              <div className="mt-2 flex items-center gap-3 rounded-terminal border border-signal/25 bg-void/70 px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-signal sm:px-5">
+                <span aria-hidden="true" className="text-[clamp(1.4rem,4vw,2.1rem)] font-semibold text-signal">Rp</span>
                 <input id="amount" inputMode="numeric" autoComplete="off" placeholder="0" aria-invalid={inputInvalid} aria-describedby={inputInvalid ? 'amount-error' : undefined}
-                  className="min-h-[67px] w-full min-w-0 rounded-md bg-transparent py-2 text-[clamp(1.45rem,6vw,2.25rem)] font-bold tracking-[-.065em] text-ink placeholder:text-muted focus-visible:outline-none"
+                  className="min-h-[82px] w-full min-w-0 rounded-md bg-transparent py-2 text-[clamp(1.75rem,6vw,3.2rem)] font-bold tracking-[-.065em] text-ink placeholder:text-muted focus-visible:outline-none"
                   value={amount ? formatter.format(Number(amount)) : ''} onChange={event => {
                     const digits = event.target.value.replace(/\D/g, '').replace(/^0+/, '')
                     setAmount(digits.slice(0, 12))
@@ -458,17 +495,17 @@ export default function App() {
               </fieldset>
               <button className={`${primary} mt-5`} disabled={busy || !amount || inputInvalid}><QrCode size={18} />{busy ? 'Lagi bikin QR…' : 'Generate QR'}</button>
             </form>
-            {recent && <button type="button" className={`${secondary} mt-3 w-full`} onClick={() => show(recent.id)}>Lihat tagihan aktif terakhir <ArrowRight size={16} /></button>}
+            {recent && <button type="button" className={`${secondary} mt-3 w-full max-w-[650px]`} onClick={() => show(recent.id)}>Lihat tagihan aktif terakhir <ArrowRight size={16} /></button>}
           </div>
-        </Window> : page === 'Riwayat' ? <Window command="riwayat.log" mode="DATA LOKAL" live>
+        </Window> : page === 'Riwayat' ? <Window command="riwayat.log" mode="DATA ONLINE" live>
           <div className="p-4 sm:p-7">
-            <Heading icon={<History size={22} />} title="Riwayat" text={`${data.bills.length} tagihan tersimpan di perangkat ini.`} />
+            <Heading icon={<History size={22} />} title="Riwayat" text={`${data.bills.length} tagihan tersimpan di server.`} />
             <div role="group" aria-label="Filter status" className="mt-5 flex flex-wrap gap-2">
               {filters.map(value => <button type="button" className={`${secondary} ${filter === value ? 'border-signal/55 bg-signal/10 text-signal' : 'text-muted'}`} key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{value === 'SEMUA' ? 'Semua' : value}</button>)}
             </div>
             {shown.length ? <ul className="mt-4 space-y-2">
               {shown.map(item => <li key={item.id}><button type="button" className="flex min-h-[70px] w-full flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-void/55 p-3 text-left hover:border-muted" onClick={() => show(item.id)}>
-                <span className="min-w-0"><span className="block text-sm font-semibold">{rupiah(item.amount)}</span><span className="mt-1 block text-sm text-muted">{date.format(item.created)}</span></span>
+                <span className="min-w-0"><span className="block text-lg font-semibold tracking-tight">{rupiah(item.amount)}</span><span className="mt-1 block text-sm text-muted">{date.format(item.created)}</span></span>
                 <span className="flex items-center gap-2"><Badge status={statusOf(item, now)} /><ChevronRight size={16} className="text-muted" /></span>
               </button></li>)}
             </ul> : <div className="mt-4 rounded-terminal border border-dashed border-line bg-void/40 px-3 py-8 text-center">
@@ -476,7 +513,7 @@ export default function App() {
               <p className="mt-2 text-sm text-muted">{filter === 'SEMUA' ? 'Tagihan yang kamu buat akan muncul di sini.' : 'Pilih filter lain untuk melihat tagihan.'}</p>
             </div>}
           </div>
-        </Window> : <Window command="setelan.local" mode="DATA LOKAL" live>
+        </Window> : <Window command="setelan.local" mode="DATA ONLINE" live>
           <div className="p-4 sm:p-7">
             <Heading icon={<Settings2 size={22} />} title="Setelan" text="Kelola QRIS statis dan data kasirmu." />
             <div className="mt-5 rounded-terminal border border-line bg-void/45 p-4">
@@ -486,26 +523,22 @@ export default function App() {
             </div>
             <div className="mt-3 rounded-terminal border border-danger/23 bg-danger/5 p-4">
               <h2 className="flex items-center gap-2 text-sm font-bold"><Trash2 size={17} className="text-danger" /> Hapus riwayat</h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted">Hapus semua tagihan dari perangkat ini. QRIS statis tetap tersimpan.</p>
+              <p className="mt-2 text-sm leading-relaxed text-muted">Hapus semua tagihan dari server. QRIS statis tetap tersimpan.</p>
               <button type="button" className={`${secondary} mt-3 border-danger/35 text-[#ff8db4]`} disabled={!data.bills.length || busy} onClick={() => setConfirm({ action: 'delete' })}>Hapus riwayat</button>
             </div>
+            {serverMode && <button type="button" className={`${secondary} mt-3 w-full`} onClick={logout}>Keluar</button>}
           </div>
         </Window>}
-      <div className="mt-4 flex items-start gap-3 rounded-terminal border border-line bg-[#10161e]/90 px-4 py-3.5 sm:mt-5">
+      {page !== 'API' && <div className="mt-4 flex items-start gap-3 rounded-terminal border border-line bg-[#10161e]/90 px-4 py-3.5 sm:mt-5">
         <ShieldCheck size={20} className="mt-0.5 shrink-0 text-signal" />
-        <div><p className="text-sm font-semibold">Data tetap di perangkat ini</p><p className="mt-1 text-sm leading-relaxed text-muted">Disimpan di browser. Tanpa akun, tanpa server.</p></div>
-      </div>
+        <div><p className="text-sm font-semibold">Data kasir tersimpan online</p><p className="mt-1 text-sm leading-relaxed text-muted">Aplikasi dan bot memakai riwayat yang sama.</p></div>
+      </div>}
       {setup && <p className="mt-4 flex items-center justify-center gap-2 text-center text-sm text-muted"><LockKeyhole size={14} aria-hidden="true" /> Gambar QR tidak dikirim ke mana pun.</p>}
-    </main>
+      </main>
+    </div>
 
-    <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-[#0d131b]/97 pb-[env(safe-area-inset-bottom)] backdrop-blur">
-      <nav aria-label="Navigasi utama" className="mx-auto grid max-w-[644px] grid-cols-3 gap-1 px-3 py-2 sm:gap-2 sm:px-6">
-        {navigation.map(({ label, icon: Icon }) => <button key={label} type="button" aria-current={page === label ? 'page' : undefined} onClick={() => navigate(label)}
-          className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1.5 rounded-[10px] border px-1 text-sm font-medium transition-colors ${page === label ? 'border-signal/20 bg-signal/9 text-signal' : 'border-transparent text-muted hover:bg-panel hover:text-ink'}`}>
-          {page === label && <span aria-hidden="true" className="absolute top-[-9px] h-0.5 w-8 rounded-full bg-signal shadow-[0_0_8px_#39f5a5aa]" />}
-          <Icon size={19} aria-hidden="true" />{label}
-        </button>)}
-      </nav>
+    <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-[#0d131b]/97 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+      <AppNav page={page} navigate={navigate} compact />
     </div>
     {confirm && <Confirmation value={confirm} busy={busy} cancel={() => setConfirm(undefined)} submit={applyConfirm} />}
   </div>
