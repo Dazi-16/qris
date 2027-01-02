@@ -288,7 +288,7 @@ export default function App() {
     }
     hydrate()
     const interval = window.setInterval(() => setNow(Date.now()), 1000)
-    const sync = serverMode ? window.setInterval(hydrate, 3000) : undefined
+    const sync = serverMode ? window.setInterval(() => { if (!document.hidden) hydrate() }, 10000) : undefined
     window.addEventListener('focus', hydrate)
     document.addEventListener('visibilitychange', hydrate)
     const updates = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('DaziNotFound:local')

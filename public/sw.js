@@ -1,4 +1,4 @@
-const CACHE = 'dazi-v1'
+const CACHE = 'dazi-v2'
 self.addEventListener('install', e => e.waitUntil((async () => {
   const cache = await caches.open(CACHE)
   const res = await fetch('./', { cache: 'reload' })
@@ -13,7 +13,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 })()))
 // jaringan dulu, cache kalau offline
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return
+  if (e.request.method !== 'GET' || new URL(e.request.url).hostname.endsWith('.supabase.co')) return
   e.respondWith((async () => {
     const cache = await caches.open(CACHE)
     try {
